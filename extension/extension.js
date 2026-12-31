@@ -10,6 +10,7 @@ import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import Gio from 'gi://Gio';
 import Meta from 'gi://Meta';
+import Soup from 'gi://Soup';
 import Pango from 'gi://Pango';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
@@ -625,6 +626,85 @@ export default class WinuxExtrasExtension extends Extension {
             return;
         target.activate(global.get_current_time());
         GLib.timeout_add(GLib.PRIORITY_DEFAULT, 120, () => {
+            this._pasteInto(target);
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    // Paste a GIF the way Windows does: the picture itself, not a link.
+    // gif-paste-mode: 'file' (copy as a file, works in Discord/Slack/browsers), 'image' (image/gif), 'link' (page link).
+    pasteGif(link, gifUrl, target) {
+        const mode = this.settings.get_string('gif-paste-mode');
+        if (mode === 'link' || !gifUrl) {
+            this.pasteText(link, target);
+            return;
+        }
+        const dir = GLib.build_filenamev([GLib.get_user_cache_dir(), 'winux-extras', 'sent']);
+        GLib.mkdir_with_parents(dir, 0o700);
+        this._pruneSent(dir);
+        const path = GLib.build_filenamev([dir, `${GLib.compute_checksum_for_string(GLib.ChecksumType.SHA1, gifUrl, -1)}.gif`]);
+        const finish = bytes => {
+            if (!this.settings)
+                return;
+            if (mode === 'image') {
+                this._setNoRecord('image/gif', bytes, target);
+            } else {
+                const uri = `${Gio.File.new_for_path(path).get_uri()}\r\n`;
+                this._setNoRecord('text/uri-list', new GLib.Bytes(new TextEncoder().encode(uri)), target);
+            }
+        };
+        try {
+            const [ok, contents] = Gio.File.new_for_path(path).load_contents(null);
+            if (ok) {
+                finish(new GLib.Bytes(contents));
+                return;
+            }
+        } catch (e) {
+            // not downloaded yet
+        }
+        Main.notify(_('WINux extras'), _('Getting your GIF…'));
+        const session = new Soup.Session({timeout: 20});
+        session.user_agent = 'WINux-extras';
+        const msg = Soup.Message.new('GET', gifUrl);
+        session.send_and_read_async(msg, GLib.PRIORITY_DEFAULT, null, (s, res) => {
+            try {
+                const bytes = s.send_and_read_finish(res);
+                if (msg.get_status() !== Soup.Status.OK)
+                    throw new Error(`HTTP ${msg.get_status()}`);
+                Gio.File.new_for_path(path).replace_contents(bytes.get_data(), null, false, Gio.FileCreateFlags.PRIVATE, null);
+                finish(bytes);
+            } catch (e) {
+                Main.notify(_('WINux extras'), `${_('Could not download the GIF, pasting the link instead.')} (${e.message})`);
+                this.pasteText(link, target);
+            }
+        });
+    }
+
+    _pruneSent(dir) {
+        try {
+            const d = Gio.File.new_for_path(dir);
+            const en = d.enumerate_children('standard::name,time::modified', Gio.FileQueryInfoFlags.NONE, null);
+            const cutoff = GLib.get_real_time() / 1e6 - 86400;
+            let info;
+            while ((info = en.next_file(null)))
+                if (info.get_attribute_uint64('time::modified') < cutoff)
+                    d.get_child(info.get_name()).delete(null);
+        } catch (e) {
+            // nothing to prune
+        }
+    }
+
+    _setNoRecord(mime, bytes, target) {
+        this._skipRecord = true;
+        GLib.timeout_add(GLib.PRIORITY_DEFAULT, 600, () => {
+            this._skipRecord = false;
+            return GLib.SOURCE_REMOVE;
+        });
+        this._clipboard.set_content(CLIPBOARD, mime, bytes);
+        if (!this.settings.get_boolean('paste-on-select') || !target)
+            return;
+        target.activate(global.get_current_time());
+        GLib.timeout_add(GLib.PRIORITY_DEFAULT, 150, () => {
             this._pasteInto(target);
             return GLib.SOURCE_REMOVE;
         });

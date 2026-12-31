@@ -40,7 +40,7 @@ Needs Ubuntu 24.04 or newer (GNOME 45 to 50). Tested on Ubuntu 26.04 (GNOME 50, 
 Press **Win+;** (the Windows key and the semicolon key, no Shift) and a panel opens at your mouse with two tabs, **Emoji** and **GIF**. Type to search, arrows to move, Enter to paste into the window you were in, Tab to switch tabs. Recently used emoji show first.
 
 - Emoji work with no setup.
-- GIFs come from GIPHY. Get a free key at developers.giphy.com (create an app, choose API), then paste it in the extension's Settings under "Emoji and GIFs". Picking a GIF pastes its link, which chat apps turn into the animation.
+- GIFs come from GIPHY. Get a free key at developers.giphy.com (create an app, choose API), then paste it in the extension's Settings under "Emoji and GIFs". Picking a GIF pastes the GIF itself (copied as a file, which Discord, Slack and browsers accept). If an app doesn't take it, change "Paste GIFs as" in Settings to Picture or Link.
 - Emoji and GIF pastes are not added to your clipboard history.
 - Change the shortcut in Settings. (The installer leaves Ubuntu's own emoji box on Win+. alone; Win+; is taken by this picker, so the installer removes it from Ubuntu's emoji hotkey.)
 

@@ -19,6 +19,17 @@
       <summary>Internal: recently used emoji</summary>
     </key>
 
+    <key name="gif-paste-mode" type="s">
+      <choices>
+        <choice value="file"/>
+        <choice value="image"/>
+        <choice value="link"/>
+      </choices>
+      <default>'file'</default>
+      <summary>How a picked GIF is pasted</summary>
+      <description>file: the GIF is copied as a file (works in Discord, Slack, browsers). image: copied as an image/gif picture. link: pastes the GIPHY link.</description>
+    </key>
+
     <key name="gif-api-key" type="s">
       <default>''</default>
       <summary>Your GIPHY API key (free at developers.giphy.com)</summary>

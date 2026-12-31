@@ -14,7 +14,8 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {ensureActorVisibleInScrollView} from 'resource:///org/gnome/shell/misc/animationUtils.js';
 
 const COLS = 8;
-const GIF_COLS = 3;
+const GIF_COLS = 2;
+const GROUP_ICONS = ['😀', '🐻', '🍔', '🚗', '⚽', '💡', '❤️', '🏁'];
 const MAX_RECENT = 24;
 const SEARCH_DELAY_MS = 450;
 const GIPHY = 'https://api.giphy.com/v1/gifs';
@@ -37,52 +38,74 @@ export class Picker {
         this._cols = COLS;
         this._searchId = 0;
         this._session = null;
-        this._cacheDir = GLib.build_filenamev([GLib.get_user_cache_dir(), 'winux-extras', 'gifs']);
+        this._cacheDir = GLib.build_filenamev([GLib.get_user_cache_dir(), 'winux-extras', 'gifs']);  // thumbnails
         this._data = null;
 
-        this._backdrop = new St.Widget({reactive: true, layout_manager: new Clutter.BinLayout()});
+        // full-screen catcher: a click outside the panel closes the picker
+        this._backdrop = new St.Widget({reactive: true, x: 0, y: 0, style_class: 'clip-backdrop'});
         this._backdrop.connect('button-press-event', (_a, event) => {
             const [x, y] = event.get_coords();
-            const [ok] = this._panel.transform_stage_point(x, y);
             const [px, py] = this._panel.get_transformed_position();
             const [pw, ph] = this._panel.get_transformed_size();
-            if (!(x >= px && x <= px + pw && y >= py && y <= py + ph) || !ok)
+            if (x < px || y < py || x > px + pw || y > py + ph)
                 this.close();
-            return Clutter.EVENT_STOP;
+            return Clutter.EVENT_PROPAGATE;
         });
 
-        this._panel = vbox({style_class: 'clip-popup picker-popup'});
+        this._panel = vbox({style_class: 'picker-popup'});
         this._backdrop.add_child(this._panel);
 
+        // top row: Emoji | GIF tabs (like Windows' Win+. panel)
         const tabs = new St.BoxLayout({style_class: 'picker-tabs'});
         this._tabButtons = {};
-        for (const [id, label] of [['emoji', _('Emoji')], ['gif', _('GIF')]]) {
-            const b = new St.Button({style_class: 'picker-tab', label, can_focus: false, x_expand: true});
+        for (const [id, label] of [['emoji', '😀'], ['gif', 'GIF']]) {
+            const b = new St.Button({style_class: `picker-tab picker-tab-${id}`, label, can_focus: false});
             b.connect('clicked', () => this._setTab(id));
             this._tabButtons[id] = b;
             tabs.add_child(b);
         }
         this._panel.add_child(tabs);
 
-        this._entry = new St.Entry({style_class: 'clip-search', can_focus: true, x_expand: true});
+        // search box with the accent underline
+        const searchRow = new St.BoxLayout({style_class: 'picker-search'});
+        searchRow.add_child(new St.Icon({icon_name: 'system-search-symbolic', icon_size: 14, style_class: 'picker-search-icon', y_align: Clutter.ActorAlign.CENTER}));
+        this._entry = new St.Entry({style_class: 'picker-entry', can_focus: true, x_expand: true});
         this._entry.clutter_text.connect('text-changed', () => this._onText());
         this._entry.clutter_text.connect('key-press-event', (_a, event) => this._onKey(event));
-        this._panel.add_child(this._entry);
+        searchRow.add_child(this._entry);
+        this._panel.add_child(searchRow);
 
-        this._status = new St.Label({style_class: 'clip-status', visible: false});
+        // category strip (emoji tab only)
+        this._cats = new St.BoxLayout({style_class: 'picker-cats'});
+        this._catButtons = [];
+        const recentBtn = new St.Button({style_class: 'picker-cat', can_focus: false, x_expand: true,
+            child: new St.Icon({icon_name: 'document-open-recent-symbolic', icon_size: 16})});
+        recentBtn.connect('clicked', () => this._jumpTo(-1));
+        this._cats.add_child(recentBtn);
+        GROUP_ICONS.forEach((ic, i) => {
+            const b = new St.Button({style_class: 'picker-cat', label: ic, can_focus: false, x_expand: true});
+            b.connect('clicked', () => this._jumpTo(i));
+            this._cats.add_child(b);
+        });
+        this._panel.add_child(this._cats);
+
+        this._caption = new St.Label({style_class: 'picker-caption', text: ''});
+        this._panel.add_child(this._caption);
+
+        this._status = new St.Label({style_class: 'picker-status', visible: false});
         this._panel.add_child(this._status);
 
-        this._grid = new St.Widget({layout_manager: new Clutter.GridLayout(), style_class: 'picker-grid'});
+        this._grid = vbox({style_class: 'picker-grid'});
         this._scroll = new St.ScrollView({
-            style_class: 'clip-scroll picker-scroll', hscrollbar_policy: St.PolicyType.NEVER,
+            style_class: 'picker-scroll', hscrollbar_policy: St.PolicyType.NEVER,
             vscrollbar_policy: St.PolicyType.AUTOMATIC, overlay_scrollbars: true, y_expand: true,
         });
-        this._scroll.set_child(this._grid);
+        this._scroll.add_child(this._grid);
         this._panel.add_child(this._scroll);
 
         this._panel.add_child(new St.Label({
-            style_class: 'clip-footer',
-            text: _('Arrows move · Enter paste · Tab switch Emoji/GIF · Esc close'),
+            style_class: 'picker-footer',
+            text: _('Arrows move · Enter paste · Tab Emoji/GIF · Esc close'),
         }));
     }
 
@@ -144,7 +167,8 @@ export class Picker {
             else
                 b.remove_style_pseudo_class('checked');
         }
-        this._entry.hint_text = id === 'emoji' ? _('Search emoji') : _('Search GIFs');
+        this._entry.hint_text = id === 'emoji' ? _('Search emoji') : _('Search GIPHY');
+        this._cats.visible = id === 'emoji';
         this._entry.text = '';
         this._cols = id === 'emoji' ? COLS : GIF_COLS;
         this._selected = 0;
@@ -180,14 +204,21 @@ export class Picker {
     _clearGrid() {
         this._grid.destroy_all_children();
         this._cells = [];
+        this._rowBox = null;
+        this._groupStart = {};
     }
 
     _addCell(actor, onPick) {
         const i = this._cells.length;
-        this._grid.layout_manager.attach(actor, i % this._cols, Math.floor(i / this._cols), 1, 1);
-        actor.connect('clicked', () => onPick());
+        if (i % this._cols === 0) {
+            this._rowBox = new St.BoxLayout({style_class: 'picker-row'});
+            this._grid.add_child(this._rowBox);
+        }
+        this._rowBox.add_child(actor);
+        if (onPick)
+            actor.connect('clicked', () => onPick());
         actor.connect('notify::hover', () => {
-            if (actor.hover) {
+            if (actor.hover && onPick) {
                 this._selected = this._cells.findIndex(c => c.actor === actor);
                 this._highlight(false);
             }
@@ -206,20 +237,45 @@ export class Picker {
         this._cols = COLS;
         const q = this._entry.text.trim().toLowerCase();
         const data = this._emojiData();
-        let list;
+        const recent = this._ext.settings.get_strv('recent-emoji');
+        const entries = [];  // [char, group or -1]
         if (q) {
             const words = q.split(/\s+/);
-            list = data.emoji.filter(e => words.every(w => e[1].includes(w))).map(e => e[0]);
+            data.emoji.filter(e => words.every(w => e[1].includes(w))).forEach(e => entries.push([e[0], e[2]]));
+            this._caption.text = _('Search results');
         } else {
-            const recent = this._ext.settings.get_strv('recent-emoji');
-            list = [...recent, ...data.emoji.map(e => e[0]).filter(c => !recent.includes(c))];
+            recent.forEach(c => entries.push([c, -1]));
+            data.groups.forEach((_n, g) => data.emoji.filter(e => e[2] === g).forEach(e => entries.push([e[0], g])));
+            this._caption.text = recent.length ? _('Recently used') : _('Smileys & people');
         }
-        this._setStatus(list.length ? null : _('Nothing matches'));
-        for (const ch of list.slice(0, 600)) {
+        this._setStatus(entries.length ? null : _('Nothing matches'));
+        let last = null;
+        for (const [ch, g] of entries.slice(0, 700)) {
             const b = new St.Button({style_class: 'picker-emoji', label: ch, can_focus: false});
+            if (!q && g !== last) {
+                // start each group on a new row so the category buttons can jump to it
+                while (this._cells.length % this._cols !== 0)
+                    this._addCell(new St.Button({style_class: 'picker-emoji', reactive: false}), null);
+                this._groupStart[g] = this._cells.length;
+                last = g;
+            }
             this._addCell(b, () => this._pickEmoji(ch));
         }
         this._highlight();
+    }
+
+    _jumpTo(group) {
+        const idx = this._groupStart[group];
+        const cell = idx !== undefined ? this._cells[idx] : null;
+        if (!cell)
+            return;
+        this._entry.text = '';
+        const data = this._emojiData();
+        this._caption.text = group === -1 ? _('Recently used') : data.groups[group];
+        GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
+            this._scroll.vadjustment.value = cell.actor.get_parent().get_y();
+            return GLib.SOURCE_REMOVE;
+        });
     }
 
     _pickEmoji(ch) {
@@ -242,6 +298,7 @@ export class Picker {
     _fillGifs(query) {
         this._clearGrid();
         this._cols = GIF_COLS;
+        this._caption.text = query ? _('GIPHY results') : _('Trending on GIPHY');
         const key = this._ext.settings.get_string('gif-api-key').trim();
         if (!key) {
             this._setStatus(_('GIFs need a free GIPHY API key. Open Settings (top bar icon) and paste it in.'));
@@ -277,10 +334,11 @@ export class Picker {
         for (const g of items) {
             const thumbUrl = g.images?.fixed_width_small_still?.url ?? g.images?.fixed_width_small?.url;
             const link = g.url ?? g.images?.original?.url;
+            const gifUrl = g.images?.original?.url ?? g.images?.fixed_height?.url ?? null;
             if (!thumbUrl || !link)
                 continue;
             const b = new St.Button({style_class: 'picker-gif', can_focus: false});
-            this._addCell(b, () => this._pickGif(link));
+            this._addCell(b, () => this._pickGif(link, gifUrl));
             this._loadThumb(b, thumbUrl, g.id, ticket);
         }
         this._highlight();
@@ -310,10 +368,10 @@ export class Picker {
         });
     }
 
-    _pickGif(link) {
+    _pickGif(link, gifUrl) {
         const target = this._target;
         this.close();
-        this._ext.pasteText(link, target);
+        this._ext.pasteGif(link, gifUrl, target);
     }
 
     // ---- keys ----
@@ -332,7 +390,17 @@ export class Picker {
     _move(delta) {
         if (!this._cells.length)
             return;
-        this._selected = Math.max(0, Math.min(this._cells.length - 1, this._selected + delta));
+        let i = this._selected;
+        for (;;) {  // skip the blank filler cells that pad each emoji group
+            const n = i + delta;
+            if (n < 0 || n >= this._cells.length)
+                break;
+            i = n;
+            if (this._cells[i].onPick)
+                break;
+        }
+        if (this._cells[i]?.onPick)
+            this._selected = i;
         this._highlight();
     }
 
@@ -353,7 +421,7 @@ export class Picker {
         } else if (sym === Clutter.KEY_Up) {
             this._move(-this._cols);
         } else if (sym === Clutter.KEY_Return || sym === Clutter.KEY_KP_Enter) {
-            this._cells[this._selected]?.onPick();
+            this._cells[this._selected]?.onPick?.();
         } else {
             return Clutter.EVENT_PROPAGATE;
         }

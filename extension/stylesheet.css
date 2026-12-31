@@ -75,15 +75,36 @@
 
 .clip-pin.pinned { color: #f6a623; }
 
-/* emoji + GIF picker */
-.picker-popup { width: 380px; }
-.picker-tabs { spacing: 6px; margin-bottom: 8px; }
-.picker-tab { padding: 6px 10px; border-radius: 8px; color: rgba(255, 255, 255, 0.65); text-align: center; }
-.picker-tab:hover { background-color: rgba(255, 255, 255, 0.1); }
-.picker-tab:checked { background-color: rgba(255, 255, 255, 0.18); color: #ffffff; }
-.picker-scroll { height: 280px; }
-.picker-grid { spacing: 2px; padding: 4px; }
-.picker-emoji { font-size: 22px; padding: 4px; border-radius: 8px; width: 38px; height: 38px; text-align: center; }
-.picker-emoji:hover, .picker-emoji:selected { background-color: rgba(255, 255, 255, 0.2); }
-.picker-gif { width: 112px; height: 80px; border-radius: 8px; margin: 2px; background-color: rgba(255, 255, 255, 0.08); }
-.picker-gif:hover, .picker-gif:selected { border: 2px solid rgba(255, 255, 255, 0.7); }
+/* emoji + GIF picker: modeled on the Windows 11 Win+. panel */
+.picker-popup {
+  width: 352px;
+  background-color: rgba(40, 40, 40, 0.97);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  border-radius: 12px;
+  padding: 8px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55);
+  color: #ffffff;
+}
+.picker-tabs { spacing: 4px; padding: 2px 2px 8px 2px; }
+.picker-tab { font-size: 16px; font-weight: bold; padding: 4px 14px; border-radius: 6px; color: rgba(255, 255, 255, 0.75); min-width: 24px; text-align: center; }
+.picker-tab:hover { background-color: rgba(255, 255, 255, 0.08); }
+.picker-tab:checked { background-color: rgba(255, 255, 255, 0.10); color: #ffffff; border-bottom: 3px solid #60cdff; }
+.picker-tab-gif { font-size: 13px; }
+.picker-search { background-color: rgba(255, 255, 255, 0.06); border-radius: 6px; border-bottom: 2px solid #60cdff; padding: 4px 8px; spacing: 6px; margin-bottom: 8px; }
+.picker-search-icon { color: rgba(255, 255, 255, 0.6); }
+.picker-entry { background: none; border: none; box-shadow: none; color: #ffffff; padding: 2px 0; caret-color: #ffffff; }
+.picker-cats { spacing: 0; margin-bottom: 4px; }
+.picker-cat { padding: 4px 0; border-radius: 6px; text-align: center; font-size: 15px; color: rgba(255, 255, 255, 0.7); }
+.picker-cat:hover { background-color: rgba(255, 255, 255, 0.10); }
+.picker-caption { font-size: 12px; font-weight: bold; color: rgba(255, 255, 255, 0.85); padding: 4px 6px 2px 6px; }
+.picker-status { color: rgba(255, 255, 255, 0.6); padding: 12px 8px; }
+.picker-scroll { height: 300px; }
+.picker-grid { padding: 2px; }
+.picker-row { spacing: 0; }
+.picker-emoji { font-size: 22px; padding: 0; border-radius: 6px; width: 40px; height: 40px; text-align: center; }
+.picker-emoji:hover, .picker-emoji:selected { background-color: rgba(255, 255, 255, 0.10); }
+.picker-emoji:selected { border: 2px solid #60cdff; }
+.picker-gif { width: 164px; height: 110px; border-radius: 6px; margin: 2px; background-color: rgba(255, 255, 255, 0.06); }
+.picker-gif:hover { border: 2px solid rgba(255, 255, 255, 0.5); }
+.picker-gif:selected { border: 2px solid #60cdff; }
+.picker-footer { font-size: 11px; color: rgba(255, 255, 255, 0.4); padding: 6px 6px 0 6px; }

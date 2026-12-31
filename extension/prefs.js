@@ -81,6 +81,16 @@ export default class WinuxExtrasPrefs extends ExtensionPreferences {
         });
         picker.add(pickKey);
 
+        const modes = ['file', 'image', 'link'];
+        const mode = new Adw.ComboRow({
+            title: _('Paste GIFs as'),
+            subtitle: _('If a GIF does not show up in an app, try another choice'),
+            model: new Gtk.StringList({strings: [_('File (works in most chat apps)'), _('Picture (image/gif)'), _('Link')]}),
+            selected: Math.max(0, modes.indexOf(settings.get_string('gif-paste-mode'))),
+        });
+        mode.connect('notify::selected', () => settings.set_string('gif-paste-mode', modes[mode.selected]));
+        picker.add(mode);
+
         const gifKey = new Adw.PasswordEntryRow({title: _('GIPHY API key'), show_apply_button: true});
         gifKey.text = settings.get_string('gif-api-key');
         gifKey.connect('apply', () => settings.set_string('gif-api-key', gifKey.text.trim()));
