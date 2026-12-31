@@ -443,7 +443,7 @@ export class Picker {
             return;
         try {
             const iter = GdkPixbuf.PixbufAnimation.new_from_file(path).get_iter(null);
-            const image = new Clutter.Image();
+            const image = new St.ImageContent();
             const actor = new Clutter.Actor({
                 content: image, content_gravity: Clutter.ContentGravity.RESIZE_ASPECT, x_expand: true, y_expand: true,
             });
