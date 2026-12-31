@@ -37,7 +37,7 @@ export class Picker {
         this._cols = COLS;
         this._searchId = 0;
         this._session = null;
-        this._cacheDir = GLib.build_filenamev([GLib.get_user_cache_dir(), 'clipstack', 'gifs']);
+        this._cacheDir = GLib.build_filenamev([GLib.get_user_cache_dir(), 'winux-extras', 'gifs']);
         this._data = null;
 
         this._backdrop = new St.Widget({reactive: true, layout_manager: new Clutter.BinLayout()});
@@ -234,7 +234,7 @@ export class Picker {
     _httpSession() {
         if (!this._session) {
             this._session = new Soup.Session({timeout: 15});
-            this._session.user_agent = 'Clipstack';
+            this._session.user_agent = 'WINux extras';
         }
         return this._session;
     }

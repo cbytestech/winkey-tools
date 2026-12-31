@@ -45,7 +45,7 @@ const TERMINAL_RE = /terminal|kitty|alacritty|wezterm|konsole|ptyxis|tilix|foot|
 class History {
     constructor(settings) {
         this._settings = settings;
-        this._dir = GLib.build_filenamev([GLib.get_user_data_dir(), 'clipstack']);
+        this._dir = GLib.build_filenamev([GLib.get_user_data_dir(), 'winux-extras']);
         this._imageDir = GLib.build_filenamev([this._dir, 'images']);
         this._file = Gio.File.new_for_path(GLib.build_filenamev([this._dir, 'history.json']));
         this.items = [];
@@ -65,7 +65,7 @@ class History {
                     : i.type === 'image' && GLib.file_test(this.imagePath(i), GLib.FileTest.EXISTS));
         } catch (e) {
             if (!e.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.NOT_FOUND))
-                console.warn(`clipstack: could not read history: ${e.message}`);
+                console.warn(`winux-extras: could not read history: ${e.message}`);
         }
     }
 
@@ -132,7 +132,7 @@ class History {
             }
             en.close(null);
         } catch (e) {
-            console.warn(`clipstack: image cleanup failed: ${e.message}`);
+            console.warn(`winux-extras: image cleanup failed: ${e.message}`);
         }
     }
 
@@ -158,7 +158,7 @@ class History {
             // history can hold copied secrets: owner-only file
             this._file.replace_contents(bytes, null, false, Gio.FileCreateFlags.PRIVATE, null);
         } catch (e) {
-            console.warn(`clipstack: could not save history: ${e.message}`);
+            console.warn(`winux-extras: could not save history: ${e.message}`);
         }
     }
 
@@ -410,7 +410,7 @@ class Popup {
 // Top bar icon
 // ---------------------------------------------------------------------------------------------
 const Indicator = GObject.registerClass(
-class ClipstackIndicator extends PanelMenu.Button {
+class WinuxExtrasIndicator extends PanelMenu.Button {
     _init(ext) {
         super._init(0.5, _('WINux extras'));
         this._ext = ext;
@@ -458,7 +458,7 @@ class ClipstackIndicator extends PanelMenu.Button {
 // ---------------------------------------------------------------------------------------------
 // Extension
 // ---------------------------------------------------------------------------------------------
-export default class ClipstackExtension extends Extension {
+export default class WinuxExtrasExtension extends Extension {
     enable() {
         this.settings = this.getSettings();
         this.history = new History(this.settings);
@@ -572,7 +572,7 @@ export default class ClipstackExtension extends Extension {
                 if (!this.history || !bytes || bytes.get_size() === 0 || bytes.get_size() > MAX_IMAGE_BYTES)
                     return;
                 const hash = GLib.compute_checksum_for_bytes(GLib.ChecksumType.SHA256, bytes);
-                const path = GLib.build_filenamev([GLib.get_user_data_dir(), 'clipstack', 'images', `${hash}.png`]);
+                const path = GLib.build_filenamev([GLib.get_user_data_dir(), 'winux-extras', 'images', `${hash}.png`]);
                 const file = Gio.File.new_for_path(path);
                 if (!file.query_exists(null))
                     file.replace_contents(bytes.toArray(), null, false, Gio.FileCreateFlags.PRIVATE, null);
