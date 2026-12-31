@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # install.sh
-# Installs WINux extras for the current user. Run it from the folder you downloaded: ./install.sh
+# Installs WINkey tools for the current user. Run it from the folder you downloaded: ./install.sh
 set -euo pipefail
 
-UUID="winux-extras@cbytestech.com"
+UUID="winkey-tools@cbytestech.com"
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/extension"
 DEST="$HOME/.local/share/gnome-shell/extensions/$UUID"
 
@@ -22,28 +22,29 @@ rm -rf "$DEST"
 cp -r "$SRC" "$DEST"
 glib-compile-schemas "$DEST/schemas"
 
-# Upgrading from the old name (Clipstack): carry over settings and history, remove the old copy.
-OLD_UUID="clipstack@cbytestech.com"
-OLD_DEST="$HOME/.local/share/gnome-shell/extensions/$OLD_UUID"
-if [ -d "$OLD_DEST/schemas" ]; then
+# Upgrading from an older name (Clipstack, then WINux extras): carry over settings and history, remove the old copy.
+for OLD in clipstack winux-extras; do
+  OLD_UUID="$OLD@cbytestech.com"
+  OLD_DEST="$HOME/.local/share/gnome-shell/extensions/$OLD_UUID"
+  [ -d "$OLD_DEST/schemas" ] || continue
   for key in toggle-popup toggle-picker saved-message-tray-keys take-over-super-v history-size save-history keep-images \
-             paste-on-select show-indicator private-mode excluded-apps recent-emoji gif-api-key; do
-    val=$(gsettings --schemadir "$OLD_DEST/schemas" get org.gnome.shell.extensions.clipstack "$key" 2>/dev/null) || continue
-    gsettings --schemadir "$DEST/schemas" set org.gnome.shell.extensions.winux-extras "$key" "${val#@as }" || true
+             paste-on-select show-indicator private-mode excluded-apps recent-emoji recent-gifs gif-paste-mode gif-api-key; do
+    val=$(gsettings --schemadir "$OLD_DEST/schemas" get "org.gnome.shell.extensions.$OLD" "$key" 2>/dev/null) || continue
+    gsettings --schemadir "$DEST/schemas" set org.gnome.shell.extensions.winkey-tools "$key" "${val#@as }" || true
   done
-  gsettings --schemadir "$OLD_DEST/schemas" reset-recursively org.gnome.shell.extensions.clipstack 2>/dev/null || true
+  gsettings --schemadir "$OLD_DEST/schemas" reset-recursively "org.gnome.shell.extensions.$OLD" 2>/dev/null || true
   gnome-extensions disable "$OLD_UUID" 2>/dev/null || true
-  if [ -d "$HOME/.local/share/clipstack" ] && [ ! -e "$HOME/.local/share/winux-extras" ]; then
-    mv "$HOME/.local/share/clipstack" "$HOME/.local/share/winux-extras"
+  if [ -d "$HOME/.local/share/$OLD" ] && [ ! -e "$HOME/.local/share/winkey-tools" ]; then
+    mv "$HOME/.local/share/$OLD" "$HOME/.local/share/winkey-tools"
   fi
-  rm -rf "$OLD_DEST"
+  rm -rf "$OLD_DEST" "$HOME/.cache/$OLD" "$HOME/Downloads/.$OLD-gifs"
   cur=$(gsettings get org.gnome.shell enabled-extensions)
   gsettings set org.gnome.shell enabled-extensions "$(python3 -c "
 import ast,sys
 cur=ast.literal_eval(sys.argv[1].replace('@as ',''))
 print(str([c for c in cur if c!='$OLD_UUID']))" "$cur")"
-  echo "Moved your settings and history over from Clipstack."
-fi
+  echo "Moved your settings and history over from $OLD."
+done
 gnome-extensions enable "$UUID" 2>/dev/null || \
   gsettings set org.gnome.shell enabled-extensions "$(python3 -c "
 import ast,subprocess

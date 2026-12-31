@@ -1,5 +1,5 @@
 // extension/extension.js
-// WINux extras: Windows-style extras for GNOME Shell: clipboard history (Super+V) and an emoji + GIF picker (Win+;).
+// WINkey tools: Windows-style extras for GNOME Shell: clipboard history (Super+V) and an emoji + GIF picker (Win+;).
 // Watches the clipboard (text and PNG images), keeps the last N items plus pinned ones,
 // and shows a searchable popup at the mouse on Super+V. Picking an item puts it back on
 // the clipboard and, if paste-on-select is on, presses Ctrl+V (Ctrl+Shift+V in terminals)
@@ -46,7 +46,7 @@ const TERMINAL_RE = /terminal|kitty|alacritty|wezterm|konsole|ptyxis|tilix|foot|
 class History {
     constructor(settings) {
         this._settings = settings;
-        this._dir = GLib.build_filenamev([GLib.get_user_data_dir(), 'winux-extras']);
+        this._dir = GLib.build_filenamev([GLib.get_user_data_dir(), 'winkey-tools']);
         this._imageDir = GLib.build_filenamev([this._dir, 'images']);
         this._file = Gio.File.new_for_path(GLib.build_filenamev([this._dir, 'history.json']));
         this.items = [];
@@ -66,7 +66,7 @@ class History {
                     : i.type === 'image' && GLib.file_test(this.imagePath(i), GLib.FileTest.EXISTS));
         } catch (e) {
             if (!e.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.NOT_FOUND))
-                console.warn(`winux-extras: could not read history: ${e.message}`);
+                console.warn(`winkey-tools: could not read history: ${e.message}`);
         }
     }
 
@@ -133,7 +133,7 @@ class History {
             }
             en.close(null);
         } catch (e) {
-            console.warn(`winux-extras: image cleanup failed: ${e.message}`);
+            console.warn(`winkey-tools: image cleanup failed: ${e.message}`);
         }
     }
 
@@ -159,7 +159,7 @@ class History {
             // history can hold copied secrets: owner-only file
             this._file.replace_contents(bytes, null, false, Gio.FileCreateFlags.PRIVATE, null);
         } catch (e) {
-            console.warn(`winux-extras: could not save history: ${e.message}`);
+            console.warn(`winkey-tools: could not save history: ${e.message}`);
         }
     }
 
@@ -411,9 +411,9 @@ class Popup {
 // Top bar icon
 // ---------------------------------------------------------------------------------------------
 const Indicator = GObject.registerClass(
-class WinuxExtrasIndicator extends PanelMenu.Button {
+class WinkeyToolsIndicator extends PanelMenu.Button {
     _init(ext) {
-        super._init(0.5, _('WINux extras'));
+        super._init(0.5, _('WINkey tools'));
         this._ext = ext;
         this._icon = new St.Icon({icon_name: 'edit-paste-symbolic', style_class: 'system-status-icon'});
         this.add_child(this._icon);
@@ -459,7 +459,7 @@ class WinuxExtrasIndicator extends PanelMenu.Button {
 // ---------------------------------------------------------------------------------------------
 // Extension
 // ---------------------------------------------------------------------------------------------
-export default class WinuxExtrasExtension extends Extension {
+export default class WinkeyToolsExtension extends Extension {
     enable() {
         this.settings = this.getSettings();
         this.history = new History(this.settings);
@@ -576,7 +576,7 @@ export default class WinuxExtrasExtension extends Extension {
                 if (!this.history || !bytes || bytes.get_size() === 0 || bytes.get_size() > MAX_IMAGE_BYTES)
                     return;
                 const hash = GLib.compute_checksum_for_bytes(GLib.ChecksumType.SHA256, bytes);
-                const path = GLib.build_filenamev([GLib.get_user_data_dir(), 'winux-extras', 'images', `${hash}.png`]);
+                const path = GLib.build_filenamev([GLib.get_user_data_dir(), 'winkey-tools', 'images', `${hash}.png`]);
                 const file = Gio.File.new_for_path(path);
                 if (!file.query_exists(null))
                     file.replace_contents(bytes.toArray(), null, false, Gio.FileCreateFlags.PRIVATE, null);
@@ -599,7 +599,7 @@ export default class WinuxExtrasExtension extends Extension {
                 const [, contents] = Gio.File.new_for_path(this.history.imagePath(item)).load_contents(null);
                 this._clipboard.set_content(CLIPBOARD, 'image/png', new GLib.Bytes(contents));
             } catch (e) {
-                Main.notify(_('WINux extras'), _('That image is no longer on disk.'));
+                Main.notify(_('WINkey tools'), _('That image is no longer on disk.'));
                 this.history.remove(item.id);
                 return;
             }
@@ -645,7 +645,7 @@ export default class WinuxExtrasExtension extends Extension {
         let notified = false;
         const slow = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 700, () => {
             notified = true;
-            Main.notify(_('WINux extras'), _('Getting your GIF…'));
+            Main.notify(_('WINkey tools'), _('Getting your GIF…'));
             return GLib.SOURCE_REMOVE;
         });
         this._fetchGif(gifUrl, (path, bytes, error) => {
@@ -654,7 +654,7 @@ export default class WinuxExtrasExtension extends Extension {
             if (!this.settings)
                 return;
             if (error) {
-                Main.notify(_('WINux extras'), `${_('Could not download the GIF, pasting the link instead.')} (${error.message})`);
+                Main.notify(_('WINkey tools'), `${_('Could not download the GIF, pasting the link instead.')} (${error.message})`);
                 this.pasteText(link, target);
             } else if (mode === 'image') {
                 this._setNoRecord('image/gif', bytes, target);
@@ -673,7 +673,7 @@ export default class WinuxExtrasExtension extends Extension {
     // Get a GIF into the cache folder (once), then call back with (path, bytes, error).
     _fetchGif(gifUrl, callback) {
         // Inside Downloads on purpose: sandboxed (Flatpak) browsers can read that folder but not ~/.cache.
-        const dir = GLib.build_filenamev([GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DOWNLOAD) ?? GLib.get_home_dir(), '.winux-extras-gifs']);
+        const dir = GLib.build_filenamev([GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DOWNLOAD) ?? GLib.get_home_dir(), '.winkey-tools-gifs']);
         GLib.mkdir_with_parents(dir, 0o700);
         const path = GLib.build_filenamev([dir, `${GLib.compute_checksum_for_string(GLib.ChecksumType.SHA1, gifUrl, -1)}.gif`]);
         this._inflight ??= new Map();
@@ -693,7 +693,7 @@ export default class WinuxExtrasExtension extends Extension {
         this._inflight.set(path, [callback]);
         this._pruneSent(dir);
         this._http ??= new Soup.Session({timeout: 20});
-        this._http.user_agent = 'WINux-extras';
+        this._http.user_agent = 'WINkey-tools';
         const msg = Soup.Message.new('GET', gifUrl);
         this._http.send_and_read_async(msg, GLib.PRIORITY_DEFAULT, null, (s, res) => {
             const waiting = this._inflight?.get(path) ?? [];

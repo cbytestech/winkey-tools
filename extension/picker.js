@@ -15,7 +15,7 @@ try {
     Cogl = (await import('gi://Cogl')).default;
     GdkPixbuf = (await import('gi://GdkPixbuf')).default;
 } catch (e) {
-    console.warn(`winux-extras: animated previews off (${e.message})`);
+    console.warn(`winkey-tools: animated previews off (${e.message})`);
 }
 
 import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js';
@@ -48,7 +48,7 @@ export class Picker {
         this._cols = COLS;
         this._searchId = 0;
         this._session = null;
-        this._cacheDir = GLib.build_filenamev([GLib.get_user_cache_dir(), 'winux-extras', 'gifs']);  // thumbnails
+        this._cacheDir = GLib.build_filenamev([GLib.get_user_cache_dir(), 'winkey-tools', 'gifs']);  // thumbnails
         this._data = null;
 
         // full-screen catcher: a click outside the panel closes the picker
@@ -306,7 +306,7 @@ export class Picker {
     _httpSession() {
         if (!this._session) {
             this._session = new Soup.Session({timeout: 15});
-            this._session.user_agent = 'WINux extras';
+            this._session.user_agent = 'WINkey tools';
         }
         return this._session;
     }
@@ -463,7 +463,7 @@ export class Picker {
             };
             step();
         } catch (e) {
-            console.warn(`winux-extras: preview failed (${e.message})`);
+            console.warn(`winkey-tools: preview failed (${e.message})`);
             this._stopAnim();
         }
     }

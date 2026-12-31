@@ -1,9 +1,9 @@
 {
-  "uuid": "winux-extras@cbytestech.com",
-  "name": "WINux extras",
+  "uuid": "winkey-tools@cbytestech.com",
+  "name": "WINkey tools",
   "description": "Windows-style extras for GNOME. Clipboard history: press Super+V to see the last things you copied (text and images), search them, pin the ones you keep using, and paste any of them into the window you were in. Skips password managers and has a private mode. Emoji and GIF picker: press Win+;.",
   "shell-version": ["45", "46", "47", "48", "49", "50"],
-  "settings-schema": "org.gnome.shell.extensions.winux-extras",
-  "url": "https://github.com/cbytestech/winux-extras",
+  "settings-schema": "org.gnome.shell.extensions.winkey-tools",
+  "url": "https://github.com/cbytestech/winkey-tools",
   "version": 1
 }
