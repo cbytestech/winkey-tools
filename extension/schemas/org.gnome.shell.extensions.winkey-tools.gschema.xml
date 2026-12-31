@@ -19,6 +19,12 @@
       <summary>Internal: recently used emoji</summary>
     </key>
 
+    <key name="animate-previews" type="b">
+      <default>false</default>
+      <summary>Animate the highlighted GIF in the picker (experimental)</summary>
+      <description>Off by default: a bug here can crash GNOME Shell and log you out.</description>
+    </key>
+
     <key name="recent-gifs" type="as">
       <default>[]</default>
       <summary>Internal: the last few GIFs you sent</summary>

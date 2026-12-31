@@ -27,6 +27,8 @@ const GIF_COLS = 2;
 const GROUP_ICONS = ['😀', '🐻', '🍔', '🚗', '⚽', '💡', '❤️', '🏁'];
 const MAX_RECENT = 24;
 const MAX_RECENT_GIFS = 4;
+const GIF_TILE_W = 164;
+const GIF_TILE_H = 110;
 const SEARCH_DELAY_MS = 450;
 const GIPHY = 'https://api.giphy.com/v1/gifs';
 
@@ -357,6 +359,7 @@ export class Picker {
             thumbUrl: g.images?.fixed_width_small_still?.url ?? g.images?.fixed_width_small?.url,
             link: g.url ?? g.images?.original?.url,
             gifUrl: g.images?.fixed_height?.url ?? g.images?.downsized?.url ?? g.images?.original?.url ?? null,
+            ratio: (+g.images?.fixed_width_small_still?.height / +g.images?.fixed_width_small_still?.width) || 0,
         })).filter(g => g.thumbUrl && g.link);
         // like Windows: the last few GIFs you sent come first (not while searching)
         const recent = query ? [] : this._recentGifs();
@@ -365,19 +368,24 @@ export class Picker {
         if (recent.length)
             this._caption.text = _('Recently used and trending');
         for (const g of list) {
-            const b = new St.Button({style_class: 'picker-gif', can_focus: false});
+            // tile takes the GIF's own shape (older saved recents have no ratio: default tile)
+            const h = g.ratio ? Math.round(Math.max(70, Math.min(230, GIF_TILE_W * g.ratio))) : GIF_TILE_H;
+            const size = `width: ${GIF_TILE_W}px; height: ${h}px;`;
+            const b = new St.Button({style_class: 'picker-gif', can_focus: false, style: size});
             this._addCell(b, () => this._pickGif(g));
             this._cells[this._cells.length - 1].gifUrl = g.gifUrl;
-            this._loadThumb(b, g.thumbUrl, g.id, ticket);
+            // fill the tile exactly unless its height was clamped (very wide or tall GIFs keep their shape)
+            this._cells[this._cells.length - 1].fill = !g.ratio || Math.abs(h - GIF_TILE_W * g.ratio) < 1.5;
+            this._loadThumb(b, g.thumbUrl, g.id, ticket, size);
         }
         this._highlight();
     }
 
-    _loadThumb(button, url, id, ticket) {
+    _loadThumb(button, url, id, ticket, size) {
         const path = GLib.build_filenamev([this._cacheDir, `${id}.png`]);
         const apply = () => {
             if (ticket === this._ticket)
-                button.style = `background-image: url("${Gio.File.new_for_path(path).get_uri()}"); background-size: cover;`;
+                button.style = `${size} background-image: url("${Gio.File.new_for_path(path).get_uri()}"); background-size: cover;`;
         };
         if (GLib.file_test(path, GLib.FileTest.EXISTS)) {
             apply();
@@ -439,19 +447,21 @@ export class Picker {
     }
 
     _startAnim(cell, path) {
-        if (!Cogl || !GdkPixbuf || this._animTimer)
+        if (!this._ext.settings.get_boolean('animate-previews') || !Cogl || !GdkPixbuf || this._animTimer)
             return;
         try {
             const iter = GdkPixbuf.PixbufAnimation.new_from_file(path).get_iter(null);
-            const image = new St.ImageContent();
+            const first = iter.get_pixbuf();
+            // the size must be set up front: an ImageContent without one aborts the whole shell
+            const image = new St.ImageContent({preferred_width: first.get_width(), preferred_height: first.get_height()});
             const actor = new Clutter.Actor({
-                content: image, content_gravity: Clutter.ContentGravity.RESIZE_ASPECT, x_expand: true, y_expand: true,
+                content: image, content_gravity: cell.fill ? Clutter.ContentGravity.RESIZE_FILL : Clutter.ContentGravity.RESIZE_ASPECT, x_expand: true, y_expand: true,
             });
             cell.actor.set_child(actor);
             this._animCell = cell;
             const step = () => {
                 const f = iter.get_pixbuf();
-                image.set_bytes(f.read_pixel_bytes(), f.get_has_alpha() ? Cogl.PixelFormat.RGBA_8888 : Cogl.PixelFormat.RGB_888,
+                image.set_bytes(global.stage.context.get_backend().get_cogl_context(), f.read_pixel_bytes(), f.get_has_alpha() ? Cogl.PixelFormat.RGBA_8888 : Cogl.PixelFormat.RGB_888,
                     f.get_width(), f.get_height(), f.get_rowstride());
                 actor.queue_redraw();
                 this._animTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, Math.max(20, iter.get_delay_time()), () => {

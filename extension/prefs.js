@@ -91,6 +91,9 @@ export default class WinkeyToolsPrefs extends ExtensionPreferences {
         mode.connect('notify::selected', () => settings.set_string('gif-paste-mode', modes[mode.selected]));
         picker.add(mode);
 
+        picker.add(this._switch(settings, 'animate-previews', _('Animate GIF previews (experimental)'),
+            _('Off by default. If it misbehaves it can log you out, so turn it on only when nothing is unsaved.')));
+
         const gifKey = new Adw.PasswordEntryRow({title: _('GIPHY API key'), show_apply_button: true});
         gifKey.text = settings.get_string('gif-api-key');
         gifKey.connect('apply', () => settings.set_string('gif-api-key', gifKey.text.trim()));
