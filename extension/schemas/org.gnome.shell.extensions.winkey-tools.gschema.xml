@@ -20,9 +20,20 @@
     </key>
 
     <key name="animate-previews" type="b">
-      <default>false</default>
-      <summary>Animate the highlighted GIF in the picker (experimental)</summary>
-      <description>Off by default: a bug here can crash GNOME Shell and log you out.</description>
+      <default>true</default>
+      <summary>Animate the highlighted GIF in the picker</summary>
+      <description>If GNOME ever logs you out right after opening the picker, turn this off.</description>
+    </key>
+
+    <key name="gif-size" type="s">
+      <choices>
+        <choice value="small"/>
+        <choice value="medium"/>
+        <choice value="large"/>
+      </choices>
+      <default>'medium'</default>
+      <summary>Size of the GIF that gets pasted</summary>
+      <description>small is about 100px tall, medium about 200px, large is the full original (can be several MB and slower).</description>
     </key>
 
     <key name="recent-gifs" type="as">

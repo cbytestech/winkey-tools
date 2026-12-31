@@ -91,8 +91,18 @@ export default class WinkeyToolsPrefs extends ExtensionPreferences {
         mode.connect('notify::selected', () => settings.set_string('gif-paste-mode', modes[mode.selected]));
         picker.add(mode);
 
-        picker.add(this._switch(settings, 'animate-previews', _('Animate GIF previews (experimental)'),
-            _('Off by default. If it misbehaves it can log you out, so turn it on only when nothing is unsaved.')));
+        picker.add(this._switch(settings, 'animate-previews', _('Animate GIF previews'),
+            _('If GNOME ever logs you out right after opening the picker, turn this off.')));
+
+        const sizes = ['small', 'medium', 'large'];
+        const gifSize = new Adw.ComboRow({
+            title: _('Pasted GIF size'),
+            subtitle: _('Large is the full original: bigger files, slower to paste'),
+            model: new Gtk.StringList({strings: [_('Small (about 100px tall)'), _('Medium (about 200px tall)'), _('Large (original)')]}),
+            selected: Math.max(0, sizes.indexOf(settings.get_string('gif-size'))),
+        });
+        gifSize.connect('notify::selected', () => settings.set_string('gif-size', sizes[gifSize.selected]));
+        picker.add(gifSize);
 
         const gifKey = new Adw.PasswordEntryRow({title: _('GIPHY API key'), show_apply_button: true});
         gifKey.text = settings.get_string('gif-api-key');

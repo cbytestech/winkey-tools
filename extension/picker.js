@@ -359,6 +359,11 @@ export class Picker {
             thumbUrl: g.images?.fixed_width_small_still?.url ?? g.images?.fixed_width_small?.url,
             link: g.url ?? g.images?.original?.url,
             gifUrl: g.images?.fixed_height?.url ?? g.images?.downsized?.url ?? g.images?.original?.url ?? null,
+            urls: {
+                small: g.images?.fixed_height_small?.url,
+                medium: g.images?.fixed_height?.url,
+                large: g.images?.original?.url,
+            },
             ratio: (+g.images?.fixed_width_small_still?.height / +g.images?.fixed_width_small_still?.width) || 0,
         })).filter(g => g.thumbUrl && g.link);
         // like Windows: the last few GIFs you sent come first (not while searching)
@@ -410,7 +415,8 @@ export class Picker {
         this._ext.settings.set_strv('recent-gifs', recent.map(r => JSON.stringify(r)));
         const target = this._target;
         this.close();
-        this._ext.pasteGif(g.link, g.gifUrl, target);
+        // older saved recents have no urls: they paste at the medium size
+        this._ext.pasteGif(g.link, g.urls?.[this._ext.settings.get_string('gif-size')] ?? g.gifUrl, target);
     }
 
     // ---- keys ----

@@ -44,6 +44,9 @@ Press **Win+;** (the Windows key and the semicolon key, no Shift) and a panel op
 - Emoji and GIF pastes are not added to your clipboard history.
 - Change the shortcut in Settings. (The installer leaves Ubuntu's own emoji box on Win+. alone; Win+; is taken by this picker, so the installer removes it from Ubuntu's emoji hotkey.)
 
+- GIF previews animate when you hover them. **If GNOME ever logs you out right after you open the picker, turn off "Animate GIF previews" in Settings.** (A past bug there crashed the desktop; it's fixed, but this is the quick way out if it comes back.)
+- "Pasted GIF size" in Settings: Small (about 100px tall), Medium (about 200px, default) or Large (the full original, slower).
+
 To rebuild the emoji list: `python3 tools/make_emoji.py`.
 
 ## Use it
