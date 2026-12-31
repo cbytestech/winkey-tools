@@ -1,0 +1,15 @@
+Use Linux like me, but miss some things from Windows?
+
+I missed two: Win+V for clipboard history and Win+; for emoji and GIFs. Ubuntu has neither, so I built them.
+
+WINkey tools is a free add-on for Ubuntu (GNOME):
+
+• Win+V shows your last 50 copies. Text and images, searchable, with pins for the ones you reuse. Copies from password managers are skipped.
+• Win+; opens an emoji and GIF picker. Pick one and it pastes into the window you were in, Messenger included.
+
+Free and open source. GIFs use your own free GIPHY key.
+github.com/cbytestech/winkey-tools
+
+What else do you miss from Windows? Tell me and I might build that next.
+
+#Ubuntu #Linux #GNOME #OpenSource
