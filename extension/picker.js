@@ -9,6 +9,15 @@ import Gio from 'gi://Gio';
 import Soup from 'gi://Soup';
 import St from 'gi://St';
 
+// Optional: animated preview of the highlighted GIF. If these can't load, previews stay still.
+let Cogl = null, GdkPixbuf = null;
+try {
+    Cogl = (await import('gi://Cogl')).default;
+    GdkPixbuf = (await import('gi://GdkPixbuf')).default;
+} catch (e) {
+    console.warn(`winux-extras: animated previews off (${e.message})`);
+}
+
 import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {ensureActorVisibleInScrollView} from 'resource:///org/gnome/shell/misc/animationUtils.js';
@@ -17,6 +26,7 @@ const COLS = 8;
 const GIF_COLS = 2;
 const GROUP_ICONS = ['😀', '🐻', '🍔', '🚗', '⚽', '💡', '❤️', '🏁'];
 const MAX_RECENT = 24;
+const MAX_RECENT_GIFS = 4;
 const SEARCH_DELAY_MS = 450;
 const GIPHY = 'https://api.giphy.com/v1/gifs';
 
@@ -144,6 +154,11 @@ export class Picker {
         if (!this.isOpen)
             return;
         this._searchCancel();
+        this._stopAnim();
+        if (this._prefetchId) {
+            GLib.source_remove(this._prefetchId);
+            this._prefetchId = 0;
+        }
         Main.popModal(this._grab);
         this._grab = null;
         Main.layoutManager.uiGroup.remove_child(this._backdrop);
@@ -203,6 +218,7 @@ export class Picker {
 
     _clearGrid() {
         this._grid.destroy_all_children();
+        this._stopAnim();
         this._cells = [];
         this._rowBox = null;
         this._groupStart = {};
@@ -320,26 +336,39 @@ export class Picker {
                     throw new Error(msg.get_status() === Soup.Status.FORBIDDEN || msg.get_status() === Soup.Status.UNAUTHORIZED
                         ? _('GIPHY refused the key. Check it in Settings.') : `HTTP ${msg.get_status()}`);
                 const json = JSON.parse(new TextDecoder().decode(bytes.get_data()));
-                this._showGifs(json.data ?? [], ticket);
+                this._showGifs(json.data ?? [], ticket, query);
             } catch (e) {
                 this._setStatus(`${_('Could not load GIFs')}: ${e.message}`);
             }
         });
     }
 
-    _showGifs(items, ticket) {
+    _recentGifs() {
+        return this._ext.settings.get_strv('recent-gifs').map(j => {
+            try { return JSON.parse(j); } catch { return null; }
+        }).filter(Boolean);
+    }
+
+    _showGifs(items, ticket, query) {
         this._clearGrid();
-        this._setStatus(items.length ? null : _('No GIFs found'));
         GLib.mkdir_with_parents(this._cacheDir, 0o700);
-        for (const g of items) {
-            const thumbUrl = g.images?.fixed_width_small_still?.url ?? g.images?.fixed_width_small?.url;
-            const link = g.url ?? g.images?.original?.url;
-            const gifUrl = g.images?.original?.url ?? g.images?.fixed_height?.url ?? null;
-            if (!thumbUrl || !link)
-                continue;
+        const found = items.map(g => ({
+            id: g.id,
+            thumbUrl: g.images?.fixed_width_small_still?.url ?? g.images?.fixed_width_small?.url,
+            link: g.url ?? g.images?.original?.url,
+            gifUrl: g.images?.fixed_height?.url ?? g.images?.downsized?.url ?? g.images?.original?.url ?? null,
+        })).filter(g => g.thumbUrl && g.link);
+        // like Windows: the last few GIFs you sent come first (not while searching)
+        const recent = query ? [] : this._recentGifs();
+        const list = [...recent, ...found.filter(g => !recent.some(r => r.id === g.id))];
+        this._setStatus(list.length ? null : _('No GIFs found'));
+        if (recent.length)
+            this._caption.text = _('Recently used and trending');
+        for (const g of list) {
             const b = new St.Button({style_class: 'picker-gif', can_focus: false});
-            this._addCell(b, () => this._pickGif(link, gifUrl));
-            this._loadThumb(b, thumbUrl, g.id, ticket);
+            this._addCell(b, () => this._pickGif(g));
+            this._cells[this._cells.length - 1].gifUrl = g.gifUrl;
+            this._loadThumb(b, g.thumbUrl, g.id, ticket);
         }
         this._highlight();
     }
@@ -368,10 +397,12 @@ export class Picker {
         });
     }
 
-    _pickGif(link, gifUrl) {
+    _pickGif(g) {
+        const recent = [g, ...this._recentGifs().filter(r => r.id !== g.id)].slice(0, MAX_RECENT_GIFS);
+        this._ext.settings.set_strv('recent-gifs', recent.map(r => JSON.stringify(r)));
         const target = this._target;
         this.close();
-        this._ext.pasteGif(link, gifUrl, target);
+        this._ext.pasteGif(g.link, g.gifUrl, target);
     }
 
     // ---- keys ----
@@ -385,6 +416,65 @@ export class Picker {
         const cur = this._cells[this._selected];
         if (cur && scroll)
             ensureActorVisibleInScrollView(this._scroll, cur.actor);
+        this._queuePrefetch(cur);
+    }
+
+    // Once a GIF has been highlighted for a moment, download it (so picking it pastes at once) and animate it.
+    _queuePrefetch(cell) {
+        if (this._prefetchId) {
+            GLib.source_remove(this._prefetchId);
+            this._prefetchId = 0;
+        }
+        this._stopAnim();
+        if (!cell?.gifUrl || this._tab !== 'gif')
+            return;
+        this._prefetchId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 200, () => {
+            this._prefetchId = 0;
+            this._ext.fetchGif(cell.gifUrl, (path, _bytes, error) => {
+                if (!error && this.isOpen && this._cells[this._selected] === cell)
+                    this._startAnim(cell, path);
+            });
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _startAnim(cell, path) {
+        if (!Cogl || !GdkPixbuf || this._animTimer)
+            return;
+        try {
+            const iter = GdkPixbuf.PixbufAnimation.new_from_file(path).get_iter(null);
+            const image = new Clutter.Image();
+            const actor = new Clutter.Actor({
+                content: image, content_gravity: Clutter.ContentGravity.RESIZE_ASPECT, x_expand: true, y_expand: true,
+            });
+            cell.actor.set_child(actor);
+            this._animCell = cell;
+            const step = () => {
+                const f = iter.get_pixbuf();
+                image.set_bytes(f.read_pixel_bytes(), f.get_has_alpha() ? Cogl.PixelFormat.RGBA_8888 : Cogl.PixelFormat.RGB_888,
+                    f.get_width(), f.get_height(), f.get_rowstride());
+                actor.queue_redraw();
+                this._animTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, Math.max(20, iter.get_delay_time()), () => {
+                    this._animTimer = 0;
+                    iter.advance(null);
+                    step();
+                    return GLib.SOURCE_REMOVE;
+                });
+            };
+            step();
+        } catch (e) {
+            console.warn(`winux-extras: preview failed (${e.message})`);
+            this._stopAnim();
+        }
+    }
+
+    _stopAnim() {
+        if (this._animTimer) {
+            GLib.source_remove(this._animTimer);
+            this._animTimer = 0;
+        }
+        this._animCell?.actor.set_child(null);
+        this._animCell = null;
     }
 
     _move(delta) {

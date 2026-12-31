@@ -19,6 +19,11 @@
       <summary>Internal: recently used emoji</summary>
     </key>
 
+    <key name="recent-gifs" type="as">
+      <default>[]</default>
+      <summary>Internal: the last few GIFs you sent</summary>
+    </key>
+
     <key name="gif-paste-mode" type="s">
       <choices>
         <choice value="file"/>

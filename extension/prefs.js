@@ -85,7 +85,7 @@ export default class WinuxExtrasPrefs extends ExtensionPreferences {
         const mode = new Adw.ComboRow({
             title: _('Paste GIFs as'),
             subtitle: _('If a GIF does not show up in an app, try another choice'),
-            model: new Gtk.StringList({strings: [_('File (works in most chat apps)'), _('Picture (image/gif)'), _('Link')]}),
+            model: new Gtk.StringList({strings: [_('File (works in most chat apps)'), _('Picture only (image/gif)'), _('Link')]}),
             selected: Math.max(0, modes.indexOf(settings.get_string('gif-paste-mode'))),
         });
         mode.connect('notify::selected', () => settings.set_string('gif-paste-mode', modes[mode.selected]));

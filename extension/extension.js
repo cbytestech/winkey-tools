@@ -508,6 +508,9 @@ export default class WinuxExtrasExtension extends Extension {
         this.popup.destroy();
         this.picker.destroy();
         this.history.destroy();
+        this._http?.abort();
+        this._http = null;
+        this._inflight = null;
         this._indicator = this.popup = this.picker = this.history = this._clipboard = this._selection = null;
         this._virtualKeyboard = null;
         this.settings = null;
@@ -639,43 +642,70 @@ export default class WinuxExtrasExtension extends Extension {
             this.pasteText(link, target);
             return;
         }
-        const dir = GLib.build_filenamev([GLib.get_user_cache_dir(), 'winux-extras', 'sent']);
-        GLib.mkdir_with_parents(dir, 0o700);
-        this._pruneSent(dir);
-        const path = GLib.build_filenamev([dir, `${GLib.compute_checksum_for_string(GLib.ChecksumType.SHA1, gifUrl, -1)}.gif`]);
-        const finish = bytes => {
+        let notified = false;
+        const slow = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 700, () => {
+            notified = true;
+            Main.notify(_('WINux extras'), _('Getting your GIF…'));
+            return GLib.SOURCE_REMOVE;
+        });
+        this._fetchGif(gifUrl, (path, bytes, error) => {
+            if (!notified)
+                GLib.source_remove(slow);
             if (!this.settings)
                 return;
-            if (mode === 'image') {
+            if (error) {
+                Main.notify(_('WINux extras'), `${_('Could not download the GIF, pasting the link instead.')} (${error.message})`);
+                this.pasteText(link, target);
+            } else if (mode === 'image') {
                 this._setNoRecord('image/gif', bytes, target);
             } else {
                 const uri = `${Gio.File.new_for_path(path).get_uri()}\r\n`;
                 this._setNoRecord('text/uri-list', new GLib.Bytes(new TextEncoder().encode(uri)), target);
             }
-        };
+        });
+    }
+
+    // Start downloading a GIF before it's picked (called while one is highlighted), so the paste is instant.
+    fetchGif(gifUrl, callback) {
+        this._fetchGif(gifUrl, callback);
+    }
+
+    // Get a GIF into the cache folder (once), then call back with (path, bytes, error).
+    _fetchGif(gifUrl, callback) {
+        // Inside Downloads on purpose: sandboxed (Flatpak) browsers can read that folder but not ~/.cache.
+        const dir = GLib.build_filenamev([GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DOWNLOAD) ?? GLib.get_home_dir(), '.winux-extras-gifs']);
+        GLib.mkdir_with_parents(dir, 0o700);
+        const path = GLib.build_filenamev([dir, `${GLib.compute_checksum_for_string(GLib.ChecksumType.SHA1, gifUrl, -1)}.gif`]);
+        this._inflight ??= new Map();
         try {
             const [ok, contents] = Gio.File.new_for_path(path).load_contents(null);
-            if (ok) {
-                finish(new GLib.Bytes(contents));
+            if (ok && contents.length > 0) {
+                callback(path, new GLib.Bytes(contents), null);
                 return;
             }
         } catch (e) {
             // not downloaded yet
         }
-        Main.notify(_('WINux extras'), _('Getting your GIF…'));
-        const session = new Soup.Session({timeout: 20});
-        session.user_agent = 'WINux-extras';
+        if (this._inflight.has(path)) {
+            this._inflight.get(path).push(callback);
+            return;
+        }
+        this._inflight.set(path, [callback]);
+        this._pruneSent(dir);
+        this._http ??= new Soup.Session({timeout: 20});
+        this._http.user_agent = 'WINux-extras';
         const msg = Soup.Message.new('GET', gifUrl);
-        session.send_and_read_async(msg, GLib.PRIORITY_DEFAULT, null, (s, res) => {
+        this._http.send_and_read_async(msg, GLib.PRIORITY_DEFAULT, null, (s, res) => {
+            const waiting = this._inflight?.get(path) ?? [];
+            this._inflight?.delete(path);
             try {
                 const bytes = s.send_and_read_finish(res);
                 if (msg.get_status() !== Soup.Status.OK)
                     throw new Error(`HTTP ${msg.get_status()}`);
                 Gio.File.new_for_path(path).replace_contents(bytes.get_data(), null, false, Gio.FileCreateFlags.PRIVATE, null);
-                finish(bytes);
+                waiting.forEach(cb => cb(path, bytes, null));
             } catch (e) {
-                Main.notify(_('WINux extras'), `${_('Could not download the GIF, pasting the link instead.')} (${e.message})`);
-                this.pasteText(link, target);
+                waiting.forEach(cb => cb(null, null, e));
             }
         });
     }
