@@ -1,0 +1,379 @@
+// extension/picker.js
+// Emoji + GIF picker (Windows' Win+. panel). Opens at the mouse on Win+; (no Shift).
+// Emoji tab: bundled list (emoji.json), search, recents. GIF tab: GIPHY search with your own key.
+// Picking pastes into the window you were in, same as the clipboard list.
+
+import Clutter from 'gi://Clutter';
+import GLib from 'gi://GLib';
+import Gio from 'gi://Gio';
+import Soup from 'gi://Soup';
+import St from 'gi://St';
+
+import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js';
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import {ensureActorVisibleInScrollView} from 'resource:///org/gnome/shell/misc/animationUtils.js';
+
+const COLS = 8;
+const GIF_COLS = 3;
+const MAX_RECENT = 24;
+const SEARCH_DELAY_MS = 450;
+const GIPHY = 'https://api.giphy.com/v1/gifs';
+
+function vbox(params = {}) {
+    try {
+        return new St.BoxLayout({...params, orientation: Clutter.Orientation.VERTICAL});
+    } catch {
+        return new St.BoxLayout({...params, vertical: true});
+    }
+}
+
+export class Picker {
+    constructor(ext) {
+        this._ext = ext;
+        this._grab = null;
+        this._tab = 'emoji';
+        this._cells = [];
+        this._selected = 0;
+        this._cols = COLS;
+        this._searchId = 0;
+        this._session = null;
+        this._cacheDir = GLib.build_filenamev([GLib.get_user_cache_dir(), 'clipstack', 'gifs']);
+        this._data = null;
+
+        this._backdrop = new St.Widget({reactive: true, layout_manager: new Clutter.BinLayout()});
+        this._backdrop.connect('button-press-event', (_a, event) => {
+            const [x, y] = event.get_coords();
+            const [ok] = this._panel.transform_stage_point(x, y);
+            const [px, py] = this._panel.get_transformed_position();
+            const [pw, ph] = this._panel.get_transformed_size();
+            if (!(x >= px && x <= px + pw && y >= py && y <= py + ph) || !ok)
+                this.close();
+            return Clutter.EVENT_STOP;
+        });
+
+        this._panel = vbox({style_class: 'clip-popup picker-popup'});
+        this._backdrop.add_child(this._panel);
+
+        const tabs = new St.BoxLayout({style_class: 'picker-tabs'});
+        this._tabButtons = {};
+        for (const [id, label] of [['emoji', _('Emoji')], ['gif', _('GIF')]]) {
+            const b = new St.Button({style_class: 'picker-tab', label, can_focus: false, x_expand: true});
+            b.connect('clicked', () => this._setTab(id));
+            this._tabButtons[id] = b;
+            tabs.add_child(b);
+        }
+        this._panel.add_child(tabs);
+
+        this._entry = new St.Entry({style_class: 'clip-search', can_focus: true, x_expand: true});
+        this._entry.clutter_text.connect('text-changed', () => this._onText());
+        this._entry.clutter_text.connect('key-press-event', (_a, event) => this._onKey(event));
+        this._panel.add_child(this._entry);
+
+        this._status = new St.Label({style_class: 'clip-status', visible: false});
+        this._panel.add_child(this._status);
+
+        this._grid = new St.Widget({layout_manager: new Clutter.GridLayout(), style_class: 'picker-grid'});
+        this._scroll = new St.ScrollView({
+            style_class: 'clip-scroll picker-scroll', hscrollbar_policy: St.PolicyType.NEVER,
+            vscrollbar_policy: St.PolicyType.AUTOMATIC, overlay_scrollbars: true, y_expand: true,
+        });
+        this._scroll.set_child(this._grid);
+        this._panel.add_child(this._scroll);
+
+        this._panel.add_child(new St.Label({
+            style_class: 'clip-footer',
+            text: _('Arrows move · Enter paste · Tab switch Emoji/GIF · Esc close'),
+        }));
+    }
+
+    get isOpen() {
+        return this._grab !== null;
+    }
+
+    _emojiData() {
+        if (!this._data) {
+            const file = Gio.File.new_for_path(GLib.build_filenamev([this._ext.path, 'emoji.json']));
+            const [, bytes] = file.load_contents(null);
+            this._data = JSON.parse(new TextDecoder().decode(bytes));
+        }
+        return this._data;
+    }
+
+    open(tab = null) {
+        if (this.isOpen)
+            return;
+        this._target = global.display.focus_window;
+        this._entry.text = '';
+        this._setTab(tab ?? this._tab, true);
+
+        Main.layoutManager.uiGroup.add_child(this._backdrop);
+        this._backdrop.set_size(global.stage.width, global.stage.height);
+        this._place();
+        this._grab = Main.pushModal(this._backdrop);
+        if (!this._grab) {
+            Main.layoutManager.uiGroup.remove_child(this._backdrop);
+            return;
+        }
+        global.stage.set_key_focus(this._entry.clutter_text);
+    }
+
+    close() {
+        if (!this.isOpen)
+            return;
+        this._searchCancel();
+        Main.popModal(this._grab);
+        this._grab = null;
+        Main.layoutManager.uiGroup.remove_child(this._backdrop);
+    }
+
+    _place() {
+        const [mx, my] = global.get_pointer();
+        const area = Main.layoutManager.getWorkAreaForMonitor(global.display.get_current_monitor());
+        const [, natW] = this._panel.get_preferred_width(-1);
+        const [, natH] = this._panel.get_preferred_height(natW);
+        this._panel.set_position(
+            Math.round(Math.max(area.x + 8, Math.min(mx, area.x + area.width - natW - 8))),
+            Math.round(Math.max(area.y + 8, Math.min(my, area.y + area.height - natH - 8))));
+    }
+
+    _setTab(id, silent = false) {
+        this._tab = id;
+        for (const [k, b] of Object.entries(this._tabButtons)) {
+            if (k === id)
+                b.add_style_pseudo_class('checked');
+            else
+                b.remove_style_pseudo_class('checked');
+        }
+        this._entry.hint_text = id === 'emoji' ? _('Search emoji') : _('Search GIFs');
+        this._entry.text = '';
+        this._cols = id === 'emoji' ? COLS : GIF_COLS;
+        this._selected = 0;
+        if (id === 'emoji')
+            this._fillEmoji();
+        else
+            this._fillGifs('');
+        if (!silent && this.isOpen)
+            global.stage.set_key_focus(this._entry.clutter_text);
+    }
+
+    _onText() {
+        this._selected = 0;
+        if (this._tab === 'emoji') {
+            this._fillEmoji();
+        } else {
+            this._searchCancel();
+            this._searchId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, SEARCH_DELAY_MS, () => {
+                this._searchId = 0;
+                this._fillGifs(this._entry.text.trim());
+                return GLib.SOURCE_REMOVE;
+            });
+        }
+    }
+
+    _searchCancel() {
+        if (this._searchId) {
+            GLib.source_remove(this._searchId);
+            this._searchId = 0;
+        }
+    }
+
+    _clearGrid() {
+        this._grid.destroy_all_children();
+        this._cells = [];
+    }
+
+    _addCell(actor, onPick) {
+        const i = this._cells.length;
+        this._grid.layout_manager.attach(actor, i % this._cols, Math.floor(i / this._cols), 1, 1);
+        actor.connect('clicked', () => onPick());
+        actor.connect('notify::hover', () => {
+            if (actor.hover) {
+                this._selected = this._cells.findIndex(c => c.actor === actor);
+                this._highlight(false);
+            }
+        });
+        this._cells.push({actor, onPick});
+    }
+
+    _setStatus(text) {
+        this._status.visible = !!text;
+        this._status.text = text ?? '';
+    }
+
+    // ---- emoji ----
+    _fillEmoji() {
+        this._clearGrid();
+        this._cols = COLS;
+        const q = this._entry.text.trim().toLowerCase();
+        const data = this._emojiData();
+        let list;
+        if (q) {
+            const words = q.split(/\s+/);
+            list = data.emoji.filter(e => words.every(w => e[1].includes(w))).map(e => e[0]);
+        } else {
+            const recent = this._ext.settings.get_strv('recent-emoji');
+            list = [...recent, ...data.emoji.map(e => e[0]).filter(c => !recent.includes(c))];
+        }
+        this._setStatus(list.length ? null : _('Nothing matches'));
+        for (const ch of list.slice(0, 600)) {
+            const b = new St.Button({style_class: 'picker-emoji', label: ch, can_focus: false});
+            this._addCell(b, () => this._pickEmoji(ch));
+        }
+        this._highlight();
+    }
+
+    _pickEmoji(ch) {
+        const recent = [ch, ...this._ext.settings.get_strv('recent-emoji').filter(c => c !== ch)].slice(0, MAX_RECENT);
+        this._ext.settings.set_strv('recent-emoji', recent);
+        const target = this._target;
+        this.close();
+        this._ext.pasteText(ch, target);
+    }
+
+    // ---- GIF ----
+    _httpSession() {
+        if (!this._session) {
+            this._session = new Soup.Session({timeout: 15});
+            this._session.user_agent = 'Clipstack';
+        }
+        return this._session;
+    }
+
+    _fillGifs(query) {
+        this._clearGrid();
+        this._cols = GIF_COLS;
+        const key = this._ext.settings.get_string('gif-api-key').trim();
+        if (!key) {
+            this._setStatus(_('GIFs need a free GIPHY API key. Open Settings (top bar icon) and paste it in.'));
+            return;
+        }
+        this._setStatus(_('Loading…'));
+        const url = query
+            ? `${GIPHY}/search?api_key=${encodeURIComponent(key)}&q=${encodeURIComponent(query)}&limit=18&rating=pg-13`
+            : `${GIPHY}/trending?api_key=${encodeURIComponent(key)}&limit=18&rating=pg-13`;
+        const myTab = this._tab;
+        const ticket = (this._ticket = (this._ticket ?? 0) + 1);
+        const msg = Soup.Message.new('GET', url);
+        this._httpSession().send_and_read_async(msg, GLib.PRIORITY_DEFAULT, null, (s, res) => {
+            if (ticket !== this._ticket || this._tab !== myTab || !this.isOpen)
+                return;
+            try {
+                const bytes = s.send_and_read_finish(res);
+                if (msg.get_status() !== Soup.Status.OK)
+                    throw new Error(msg.get_status() === Soup.Status.FORBIDDEN || msg.get_status() === Soup.Status.UNAUTHORIZED
+                        ? _('GIPHY refused the key. Check it in Settings.') : `HTTP ${msg.get_status()}`);
+                const json = JSON.parse(new TextDecoder().decode(bytes.get_data()));
+                this._showGifs(json.data ?? [], ticket);
+            } catch (e) {
+                this._setStatus(`${_('Could not load GIFs')}: ${e.message}`);
+            }
+        });
+    }
+
+    _showGifs(items, ticket) {
+        this._clearGrid();
+        this._setStatus(items.length ? null : _('No GIFs found'));
+        GLib.mkdir_with_parents(this._cacheDir, 0o700);
+        for (const g of items) {
+            const thumbUrl = g.images?.fixed_width_small_still?.url ?? g.images?.fixed_width_small?.url;
+            const link = g.url ?? g.images?.original?.url;
+            if (!thumbUrl || !link)
+                continue;
+            const b = new St.Button({style_class: 'picker-gif', can_focus: false});
+            this._addCell(b, () => this._pickGif(link));
+            this._loadThumb(b, thumbUrl, g.id, ticket);
+        }
+        this._highlight();
+    }
+
+    _loadThumb(button, url, id, ticket) {
+        const path = GLib.build_filenamev([this._cacheDir, `${id}.png`]);
+        const apply = () => {
+            if (ticket === this._ticket)
+                button.style = `background-image: url("${Gio.File.new_for_path(path).get_uri()}"); background-size: cover;`;
+        };
+        if (GLib.file_test(path, GLib.FileTest.EXISTS)) {
+            apply();
+            return;
+        }
+        const msg = Soup.Message.new('GET', url);
+        this._httpSession().send_and_read_async(msg, GLib.PRIORITY_DEFAULT, null, (s, res) => {
+            try {
+                const bytes = s.send_and_read_finish(res);
+                if (msg.get_status() !== Soup.Status.OK)
+                    return;
+                Gio.File.new_for_path(path).replace_contents(bytes.get_data(), null, false, Gio.FileCreateFlags.PRIVATE, null);
+                apply();
+            } catch (e) {
+                // thumbnail failed: leave the tile blank, the GIF can still be picked
+            }
+        });
+    }
+
+    _pickGif(link) {
+        const target = this._target;
+        this.close();
+        this._ext.pasteText(link, target);
+    }
+
+    // ---- keys ----
+    _highlight(scroll = true) {
+        this._cells.forEach((c, i) => {
+            if (i === this._selected)
+                c.actor.add_style_pseudo_class('selected');
+            else
+                c.actor.remove_style_pseudo_class('selected');
+        });
+        const cur = this._cells[this._selected];
+        if (cur && scroll)
+            ensureActorVisibleInScrollView(this._scroll, cur.actor);
+    }
+
+    _move(delta) {
+        if (!this._cells.length)
+            return;
+        this._selected = Math.max(0, Math.min(this._cells.length - 1, this._selected + delta));
+        this._highlight();
+    }
+
+    _onKey(event) {
+        const sym = event.get_key_symbol();
+        const mods = event.get_state();
+        const superDown = mods & Clutter.ModifierType.MOD4_MASK;
+        if (sym === Clutter.KEY_Escape || (superDown && (sym === Clutter.KEY_semicolon || sym === Clutter.KEY_colon))) {
+            this.close();
+        } else if (sym === Clutter.KEY_Tab || sym === Clutter.KEY_ISO_Left_Tab) {
+            this._setTab(this._tab === 'emoji' ? 'gif' : 'emoji');
+        } else if (sym === Clutter.KEY_Right) {
+            this._move(1);
+        } else if (sym === Clutter.KEY_Left) {
+            this._move(-1);
+        } else if (sym === Clutter.KEY_Down) {
+            this._move(this._cols);
+        } else if (sym === Clutter.KEY_Up) {
+            this._move(-this._cols);
+        } else if (sym === Clutter.KEY_Return || sym === Clutter.KEY_KP_Enter) {
+            this._cells[this._selected]?.onPick();
+        } else {
+            return Clutter.EVENT_PROPAGATE;
+        }
+        return Clutter.EVENT_STOP;
+    }
+
+    destroy() {
+        this.close();
+        this._ticket = -1;
+        this._session?.abort();
+        this._session = null;
+        this._backdrop.destroy();
+        try {
+            const dir = Gio.File.new_for_path(this._cacheDir);
+            const en = dir.enumerate_children('standard::name', Gio.FileQueryInfoFlags.NONE, null);
+            let info;
+            while ((info = en.next_file(null)))
+                dir.get_child(info.get_name()).delete(null);
+        } catch (e) {
+            // no cache yet
+        }
+    }
+}

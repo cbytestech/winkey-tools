@@ -1,5 +1,5 @@
 // extension/prefs.js
-// Settings window (Extensions app > Clipstack > Settings).
+// Settings window (Extensions app > WINux extras > Settings).
 
 import Adw from 'gi://Adw';
 import Gio from 'gi://Gio';
@@ -58,6 +58,33 @@ export default class ClipstackPrefs extends ExtensionPreferences {
                 shortcut.text = settings.get_strv('toggle-popup')[0] ?? '';
         });
         behavior.add(shortcut);
+
+        // Emoji and GIFs
+        const picker = new Adw.PreferencesGroup({
+            title: _('Emoji and GIFs'),
+            description: _('Emoji work out of the box. GIFs come from GIPHY: get a free key at developers.giphy.com (create an app, choose API) and paste it here.'),
+        });
+        page.add(picker);
+
+        const pickKey = new Adw.EntryRow({
+            title: _('Picker shortcut (default <Super>semicolon, the Win key and ;)'),
+            text: settings.get_strv('toggle-picker')[0] ?? '',
+            show_apply_button: true,
+        });
+        pickKey.connect('apply', () => {
+            const accel = pickKey.text.trim();
+            const [ok] = Gtk.accelerator_parse(accel);
+            if (ok && accel)
+                settings.set_strv('toggle-picker', [accel]);
+            else
+                pickKey.text = settings.get_strv('toggle-picker')[0] ?? '';
+        });
+        picker.add(pickKey);
+
+        const gifKey = new Adw.PasswordEntryRow({title: _('GIPHY API key'), show_apply_button: true});
+        gifKey.text = settings.get_string('gif-api-key');
+        gifKey.connect('apply', () => settings.set_string('gif-api-key', gifKey.text.trim()));
+        picker.add(gifKey);
 
         // Privacy
         const privacy = new Adw.PreferencesGroup({

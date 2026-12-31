@@ -27,6 +27,11 @@ import ast,subprocess
 cur=ast.literal_eval(subprocess.check_output(['gsettings','get','org.gnome.shell','enabled-extensions']).decode().replace('@as ',''))
 print(str(sorted(set(cur)|{'$UUID'})))")"
 
+# Ubuntu's own emoji box also claims Win+; so free that one key for the picker (Win+. stays Ubuntu's).
+if gsettings list-keys org.freedesktop.ibus.panel.emoji 2>/dev/null | grep -qx hotkey; then
+  gsettings set org.freedesktop.ibus.panel.emoji hotkey "['<Super>period']" || true
+fi
+
 echo "Installed to $DEST"
 if [ "${XDG_SESSION_TYPE:-}" = "wayland" ]; then
   echo "Log out and back in once, then press Super+V."

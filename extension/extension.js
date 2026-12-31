@@ -1,5 +1,5 @@
 // extension/extension.js
-// Clipstack: a Windows-style (Win+V) clipboard history for GNOME Shell.
+// WINux extras: Windows-style extras for GNOME Shell: clipboard history (Super+V) and an emoji + GIF picker (Win+;).
 // Watches the clipboard (text and PNG images), keeps the last N items plus pinned ones,
 // and shows a searchable popup at the mouse on Super+V. Picking an item puts it back on
 // the clipboard and, if paste-on-select is on, presses Ctrl+V (Ctrl+Shift+V in terminals)
@@ -18,6 +18,7 @@ import {Extension, gettext as _} from 'resource:///org/gnome/shell/extensions/ex
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
+import {Picker} from './picker.js';
 import {ensureActorVisibleInScrollView} from 'resource:///org/gnome/shell/misc/animationUtils.js';
 
 const CLIPBOARD = St.ClipboardType.CLIPBOARD;
@@ -411,7 +412,7 @@ class Popup {
 const Indicator = GObject.registerClass(
 class ClipstackIndicator extends PanelMenu.Button {
     _init(ext) {
-        super._init(0.5, _('Clipstack'));
+        super._init(0.5, _('WINux extras'));
         this._ext = ext;
         this._icon = new St.Icon({icon_name: 'edit-paste-symbolic', style_class: 'system-status-icon'});
         this.add_child(this._icon);
@@ -422,6 +423,13 @@ class ClipstackIndicator extends PanelMenu.Button {
             return GLib.SOURCE_REMOVE;
         }));
         this.menu.addMenuItem(open);
+
+        const emoji = new PopupMenu.PopupMenuItem(_('Emoji and GIFs'));
+        emoji.connect('activate', () => GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
+            ext.picker.open();
+            return GLib.SOURCE_REMOVE;
+        }));
+        this.menu.addMenuItem(emoji);
 
         this._private = new PopupMenu.PopupSwitchMenuItem(_('Private mode (pause recording)'),
             ext.settings.get_boolean('private-mode'));
@@ -455,6 +463,8 @@ export default class ClipstackExtension extends Extension {
         this.settings = this.getSettings();
         this.history = new History(this.settings);
         this.popup = new Popup(this);
+        this.picker = new Picker(this);
+        this._skipRecord = false;
         this._clipboard = St.Clipboard.get_default();
         this._indicator = null;
         this._settingsIds = [];
@@ -469,6 +479,10 @@ export default class ClipstackExtension extends Extension {
         Main.wm.addKeybinding('toggle-popup', this.settings, Meta.KeyBindingFlags.IGNORE_AUTOREPEAT,
             Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW,
             () => this.popup.isOpen ? this.popup.close() : this.popup.open());
+
+        Main.wm.addKeybinding('toggle-picker', this.settings, Meta.KeyBindingFlags.IGNORE_AUTOREPEAT,
+            Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW,
+            () => this.picker.isOpen ? this.picker.close() : this.picker.open());
 
         const watch = (key, fn) => this._settingsIds.push(this.settings.connect(`changed::${key}`, fn));
         watch('show-indicator', () => this._syncIndicator());
@@ -485,13 +499,15 @@ export default class ClipstackExtension extends Extension {
 
     disable() {
         Main.wm.removeKeybinding('toggle-popup');
+        Main.wm.removeKeybinding('toggle-picker');
         this._giveBackSuperV();
         this._selection.disconnect(this._ownerId);
         this._settingsIds.forEach(id => this.settings.disconnect(id));
         this._indicator?.destroy();
         this.popup.destroy();
+        this.picker.destroy();
         this.history.destroy();
-        this._indicator = this.popup = this.history = this._clipboard = this._selection = null;
+        this._indicator = this.popup = this.picker = this.history = this._clipboard = this._selection = null;
         this._virtualKeyboard = null;
         this.settings = null;
     }
@@ -541,6 +557,10 @@ export default class ClipstackExtension extends Extension {
     }
 
     _onClipboardChanged() {
+        if (this._skipRecord) {  // our own emoji/GIF paste: don't fill the history with it
+            this._skipRecord = false;
+            return;
+        }
         if (this.settings.get_boolean('private-mode') || this._excludedNow())
             return;
         const mimes = this._clipboard.get_mimetypes(CLIPBOARD) ?? [];
@@ -575,7 +595,7 @@ export default class ClipstackExtension extends Extension {
                 const [, contents] = Gio.File.new_for_path(this.history.imagePath(item)).load_contents(null);
                 this._clipboard.set_content(CLIPBOARD, 'image/png', new GLib.Bytes(contents));
             } catch (e) {
-                Main.notify(_('Clipstack'), _('That image is no longer on disk.'));
+                Main.notify(_('WINux extras'), _('That image is no longer on disk.'));
                 this.history.remove(item.id);
                 return;
             }
@@ -587,6 +607,23 @@ export default class ClipstackExtension extends Extension {
             return;
         target.activate(global.get_current_time());
         // give focus a moment to land back in the window, then press the paste keys
+        GLib.timeout_add(GLib.PRIORITY_DEFAULT, 120, () => {
+            this._pasteInto(target);
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    // Put plain text (an emoji or GIF link) on the clipboard without recording it, and paste it.
+    pasteText(text, target) {
+        this._skipRecord = true;
+        GLib.timeout_add(GLib.PRIORITY_DEFAULT, 600, () => {
+            this._skipRecord = false;
+            return GLib.SOURCE_REMOVE;
+        });
+        this._clipboard.set_text(CLIPBOARD, text);
+        if (!this.settings.get_boolean('paste-on-select') || !target)
+            return;
+        target.activate(global.get_current_time());
         GLib.timeout_add(GLib.PRIORITY_DEFAULT, 120, () => {
             this._pasteInto(target);
             return GLib.SOURCE_REMOVE;

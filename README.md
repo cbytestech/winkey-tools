@@ -1,4 +1,8 @@
-# Clipstack: clipboard history for Ubuntu (GNOME)
+# WINux extras: Windows-style extras for Ubuntu (GNOME)
+
+Right now: clipboard history (Super+V) and an emoji + GIF picker (Win+;).
+
+## Clipboard history (Super+V)
 
 Windows has Win+V: a list of the last things you copied, so you can paste something from ten minutes ago. Ubuntu doesn't. This adds it.
 
@@ -30,6 +34,17 @@ Needs Ubuntu 24.04 or newer (GNOME 45 to 50). Tested on Ubuntu 26.04 (GNOME 50, 
    ```
 3. **Log out and back in** (on Wayland, GNOME only loads new extensions at login).
 4. Press **Super+V**.
+
+## Emoji and GIF picker (Win+;)
+
+Press **Win+;** (the Windows key and the semicolon key, no Shift) and a panel opens at your mouse with two tabs, **Emoji** and **GIF**. Type to search, arrows to move, Enter to paste into the window you were in, Tab to switch tabs. Recently used emoji show first.
+
+- Emoji work with no setup.
+- GIFs come from GIPHY. Get a free key at developers.giphy.com (create an app, choose API), then paste it in the extension's Settings under "Emoji and GIFs". Picking a GIF pastes its link, which chat apps turn into the animation.
+- Emoji and GIF pastes are not added to your clipboard history.
+- Change the shortcut in Settings. (The installer leaves Ubuntu's own emoji box on Win+. alone; Win+; is taken by this picker, so the installer removes it from Ubuntu's emoji hotkey.)
+
+To rebuild the emoji list: `python3 tools/make_emoji.py`.
 
 ## Use it
 

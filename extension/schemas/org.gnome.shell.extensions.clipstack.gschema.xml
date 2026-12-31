@@ -9,6 +9,21 @@
       <summary>Shortcut that opens the clipboard history</summary>
     </key>
 
+    <key name="toggle-picker" type="as">
+      <default>['&lt;Super&gt;semicolon']</default>
+      <summary>Shortcut that opens the emoji and GIF picker (Win+;)</summary>
+    </key>
+
+    <key name="recent-emoji" type="as">
+      <default>[]</default>
+      <summary>Internal: recently used emoji</summary>
+    </key>
+
+    <key name="gif-api-key" type="s">
+      <default>''</default>
+      <summary>Your GIPHY API key (free at developers.giphy.com)</summary>
+    </key>
+
     <key name="take-over-super-v" type="b">
       <default>true</default>
       <summary>Free Super+V from GNOME's notification list while the extension is on</summary>
